@@ -1907,38 +1907,42 @@ public sealed partial class MainPage : Page
         }
 
         var paths = rows.Select(static row => row.Path).ToArray();
-        var subject = string.Join(Environment.NewLine, paths) + FilteredDeletionNote(paths);
-        if (rows.Count > 1)
+        var filteredNote = FilteredDeletionNote(paths);
+        if (permanently || !string.IsNullOrEmpty(filteredNote))
         {
-            subject = LocalizationService.Format("MultipleItemsSummary", rows.Count) + Environment.NewLine + Environment.NewLine + subject;
-        }
-        var title = permanently
-            ? (fromTree ? "DeleteFolderTitle" : rows.Count == 1 ? "DeleteTitle" : "DeleteItemsTitle")
-            : (fromTree ? "RecycleFolderTitle" : "RecycleTitle");
-        var content = new ScrollViewer
-        {
-            MaxHeight = 240,
-            Content = new TextBlock
+            var subject = string.Join(Environment.NewLine, paths) + filteredNote;
+            if (rows.Count > 1)
             {
-                Text = permanently ? LocalizationService.Format("DeleteWarning", subject) : subject,
-                TextWrapping = TextWrapping.Wrap
+                subject = LocalizationService.Format("MultipleItemsSummary", rows.Count) + Environment.NewLine + Environment.NewLine + subject;
             }
-        };
-        var dialog = CreateDialog(
-            LocalizationService.Get(title),
-            content,
-            LocalizationService.Get(permanently ? "DeletePermanently" : "Recycle"),
-            LocalizationService.Get("Cancel"),
-            ContentDialogButton.Close);
-        if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary)
-        {
-            return;
-        }
+            var title = permanently
+                ? (fromTree ? "DeleteFolderTitle" : rows.Count == 1 ? "DeleteTitle" : "DeleteItemsTitle")
+                : (fromTree ? "RecycleFolderTitle" : "RecycleTitle");
+            var content = new ScrollViewer
+            {
+                MaxHeight = 240,
+                Content = new TextBlock
+                {
+                    Text = permanently ? LocalizationService.Format("DeleteWarning", subject) : subject,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            };
+            var dialog = CreateDialog(
+                LocalizationService.Get(title),
+                content,
+                LocalizationService.Get(permanently ? "DeletePermanently" : "Recycle"),
+                LocalizationService.Get("Cancel"),
+                ContentDialogButton.Close);
+            if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary)
+            {
+                return;
+            }
 
-        // The dialog may have been open for a while, so check again what it confirmed.
-        if (!DuplicatesStillSafe())
-        {
-            return;
+            // The dialog may have been open for a while, so check again what it confirmed.
+            if (!DuplicatesStillSafe())
+            {
+                return;
+            }
         }
 
         if (permanently && !Environment.IsPrivilegedProcess && duplicates.Length == 0 &&
@@ -1975,46 +1979,233 @@ public sealed partial class MainPage : Page
             }
         }
 
-        var removed = new List<string>();
-        var failed = new List<(string Path, Exception Error)>();
-        foreach (var row in rows)
+        if (!permanently)
         {
+            using var recycleCancellation = new CancellationTokenSource();
+            var previousCancellation = _workCancellation;
+            _workCancellation = recycleCancellation;
+            SetBusy(true, LocalizationService.Get("RecyclingItems"));
+            RecycleBatchResult result;
             try
             {
-                if (permanently)
-                {
-                    await _fileOperations.DeletePermanentlyAsync(row.Path);
-                }
-                else
-                {
-                    await _fileOperations.RecycleAsync(row.Path, App.WindowHandle);
-                }
-                removed.Add(row.Path);
+                result = await _fileOperations.RecycleBatchAsync(
+                    paths,
+                    App.WindowHandle,
+                    failure => PromptRecycleConflictAsync(failure, recycleCancellation.Token),
+                    recycleCancellation.Token);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                failed.Add((row.Path, exception));
+                ShowNotification(
+                    LocalizationService.Format("RecycleFailedSummary", rows.Count, rows.Count) + " " + exception.Message,
+                    InfoBarSeverity.Warning);
+                return;
+            }
+            finally
+            {
+                if (ReferenceEquals(_workCancellation, recycleCancellation))
+                {
+                    _workCancellation = previousCancellation;
+                    EndSideTask();
+                }
+            }
+
+            var recycledSet = new HashSet<string>(result.RecycledTopLevelPaths, StringComparer.OrdinalIgnoreCase);
+            var remainingTopLevel = paths.Where(path => !recycledSet.Contains(ScanPaths.Normalize(path))).ToArray();
+            await ApplyRemovedPathsAsync(result.RecycledTopLevelPaths);
+            var partlyRecycled = await ApplyPartialRemovalAsync(remainingTopLevel);
+            if (result.Canceled)
+            {
+                ShowNotification(
+                    LocalizationService.Get("RecycleCanceledSummary") +
+                    (partlyRecycled || result.RecycledTopLevelPaths.Count > 0 ? " " + LocalizationService.Get("RemovalPartlyDone") : string.Empty),
+                    InfoBarSeverity.Informational);
+            }
+            else if (result.FailedItems.Count > 0 || remainingTopLevel.Length > 0)
+            {
+                var detail = result.FailedItems.Count > 0
+                    ? FormatRecycleFailureReason(result.FailedItems[0])
+                    : string.Empty;
+                var failedCount = Math.Max(1, remainingTopLevel.Length);
+                ShowNotification(
+                    LocalizationService.Format("RecycleFailedSummary", failedCount, rows.Count) +
+                    (string.IsNullOrEmpty(detail) ? string.Empty : " " + detail) +
+                    (partlyRecycled ? " " + LocalizationService.Get("RemovalPartlyDone") : string.Empty),
+                    InfoBarSeverity.Warning);
+            }
+            else
+            {
+                ShowNotification(
+                    rows.Count == 1
+                        ? LocalizationService.Get(fromTree ? "FolderRecycled" : "Recycled")
+                        : LocalizationService.Format("RecycledMultiple", rows.Count),
+                    InfoBarSeverity.Success);
+            }
+            return;
+        }
+
+        var removed = new List<string>();
+        var failed = new List<(string Path, Exception Error)>();
+        using var deleteCancellation = new CancellationTokenSource();
+        var previousDeleteCancellation = _workCancellation;
+        _workCancellation = deleteCancellation;
+        SetBusy(true, LocalizationService.Get("DeletingItems"));
+        try
+        {
+            foreach (var row in rows)
+            {
+                if (deleteCancellation.IsCancellationRequested)
+                {
+                    break;
+                }
+                try
+                {
+                    await _fileOperations.DeletePermanentlyAsync(row.Path, deleteCancellation.Token);
+                    removed.Add(row.Path);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    failed.Add((row.Path, exception));
+                }
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_workCancellation, deleteCancellation))
+            {
+                _workCancellation = previousDeleteCancellation;
+                EndSideTask();
             }
         }
 
         await ApplyRemovedPathsAsync(removed);
-        var partly = await ApplyPartialRemovalAsync(failed.Select(static item => item.Path).ToArray());
-        if (failed.Count > 0)
+        var remainingFailed = paths
+            .Except(removed, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var partly = await ApplyPartialRemovalAsync(remainingFailed);
+        if (deleteCancellation.IsCancellationRequested)
         {
             ShowNotification(
-                LocalizationService.Format(permanently ? "DeleteFailedSummary" : "RecycleFailedSummary", failed.Count, rows.Count) +
+                LocalizationService.Get("AdministratorDeletionCanceled") +
+                (partly || removed.Count > 0 ? " " + LocalizationService.Get("RemovalPartlyDone") : string.Empty),
+                InfoBarSeverity.Informational);
+        }
+        else if (failed.Count > 0)
+        {
+            ShowNotification(
+                LocalizationService.Format("DeleteFailedSummary", failed.Count, rows.Count) +
                 " " + failed[0].Error.Message +
                 (partly ? " " + LocalizationService.Get("RemovalPartlyDone") : string.Empty),
-                permanently ? InfoBarSeverity.Error : InfoBarSeverity.Warning);
+                InfoBarSeverity.Error);
         }
         else
         {
             ShowNotification(
                 rows.Count == 1
-                    ? LocalizationService.Get(permanently ? (fromTree ? "FolderDeleted" : "Deleted") : (fromTree ? "FolderRecycled" : "Recycled"))
-                    : LocalizationService.Format(permanently ? "DeletedMultiple" : "RecycledMultiple", rows.Count),
-                permanently ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                    ? LocalizationService.Get(fromTree ? "FolderDeleted" : "Deleted")
+                    : LocalizationService.Format("DeletedMultiple", rows.Count),
+                InfoBarSeverity.Warning);
         }
+    }
+
+    private Task<RecycleFailureAction> PromptRecycleConflictAsync(RecycleFailureInfo failure, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromResult(RecycleFailureAction.Cancel);
+        }
+
+        var completion = new TaskCompletionSource<RecycleFailureAction>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!DispatcherQueue.TryEnqueue(async () =>
+        {
+            try
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    completion.TrySetResult(RecycleFailureAction.Cancel);
+                    return;
+                }
+                completion.TrySetResult(await ShowRecycleConflictDialogAsync(failure));
+            }
+            catch (Exception)
+            {
+                completion.TrySetResult(RecycleFailureAction.Cancel);
+            }
+        }))
+        {
+            completion.TrySetResult(RecycleFailureAction.Cancel);
+        }
+        return completion.Task;
+    }
+
+    private async Task<RecycleFailureAction> ShowRecycleConflictDialogAsync(RecycleFailureInfo failure)
+    {
+        var skipAllCheckBox = new CheckBox
+        {
+            Content = LocalizationService.Get("RecycleSkipAll"),
+            IsChecked = false
+        };
+        var panel = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = FormatRecycleFailureReason(failure),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new TextBlock
+                {
+                    Text = failure.Path,
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    Opacity = 0.78
+                },
+                skipAllCheckBox
+            }
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = LocalizationService.Get("RecycleConflictTitle"),
+            Content = panel,
+            PrimaryButtonText = LocalizationService.Get("RecycleSkip"),
+            SecondaryButtonText = failure.CanRetry ? LocalizationService.Get("RecycleRetry") : string.Empty,
+            CloseButtonText = LocalizationService.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        var result = await ShowDialogAsync(dialog);
+        return result switch
+        {
+            ContentDialogResult.Primary => skipAllCheckBox.IsChecked == true ? RecycleFailureAction.SkipAll : RecycleFailureAction.Skip,
+            ContentDialogResult.Secondary => RecycleFailureAction.Retry,
+            _ => RecycleFailureAction.Cancel
+        };
+    }
+
+    private static string FormatRecycleFailureReason(RecycleFailureInfo failure)
+    {
+        if (failure.LockingProcesses.Count > 0)
+        {
+            return LocalizationService.Format("RecycleConflictInUseBy", string.Join(", ", failure.LockingProcesses));
+        }
+
+        return failure.Kind switch
+        {
+            RecycleFailureKind.InUse => LocalizationService.Get("RecycleConflictInUse"),
+            RecycleFailureKind.AccessDenied => LocalizationService.Get("RecycleConflictAccessDenied"),
+            RecycleFailureKind.RecycleBinUnavailable => LocalizationService.Get("RecycleConflictBinUnavailable"),
+            RecycleFailureKind.TooLargeForRecycleBin => LocalizationService.Get("RecycleConflictTooLarge"),
+            RecycleFailureKind.PathTooLong => LocalizationService.Get("RecycleConflictPathTooLong"),
+            _ => failure.Message
+        };
     }
 
     private async Task DeleteWithAdministratorAsync(string[] paths, bool fromTree)

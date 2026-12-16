@@ -1051,6 +1051,104 @@ try
         Require(pdfExit != 0 && pdfErr.Contains(".pdf", StringComparison.OrdinalIgnoreCase), "CLI must reject unsupported .pdf export extension.");
         Require(nanExit != 0 && nanErr.Contains("--min-duplicate-mb", StringComparison.OrdinalIgnoreCase), "CLI must reject non-finite --min-duplicate-mb.");
     });
+    Test("recycle_folder_with_locked_file_recycles_unlocked_siblings_and_skips_locked", "Silent recycle descends into a folder containing a locked file, recycles unlocked siblings, and leaves only the locked file behind.", async () =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(testRoot, "recycle-partial")).FullName;
+        var sub = Directory.CreateDirectory(Path.Combine(folder, "unlocked-sub")).FullName;
+        var unlockedA = Path.Combine(folder, "a.txt");
+        var unlockedB = Path.Combine(sub, "b.txt");
+        var locked = Path.Combine(folder, "locked.tmp");
+        await File.WriteAllTextAsync(unlockedA, "a");
+        await File.WriteAllTextAsync(unlockedB, "b");
+        await File.WriteAllTextAsync(locked, "held");
+
+        using var hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var prompts = 0;
+        var result = await fileOperations.RecycleBatchAsync([folder], 0, failure =>
+        {
+            prompts++;
+            return Task.FromResult(RecycleFailureAction.SkipAll);
+        });
+        Require(!result.Canceled, "Skipping locked items must not mark the recycle batch as canceled.");
+        Require(prompts == 1, $"Expected exactly one conflict prompt, got {prompts}.");
+        Require(!File.Exists(unlockedA) && !Directory.Exists(sub), "Unlocked sibling file and subfolder must be recycled.");
+        Require(File.Exists(locked), "The locked file must stay on disk.");
+        Require(result.FailedItems.Any(item => item.Path.Equals(locked, StringComparison.OrdinalIgnoreCase) && item.Kind == RecycleFailureKind.InUse),
+            "The locked file must be reported as RecycleFailureKind.InUse.");
+    });
+    Test("recycle_batch_skip_all_prompts_only_once_for_multiple_locked_files", "Choosing SkipAll on the first locked item skips all remaining locked items without prompting again.", async () =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(testRoot, "recycle-skipall")).FullName;
+        var unlocked = Path.Combine(folder, "ok.txt");
+        var locked1 = Path.Combine(folder, "lock1.tmp");
+        var locked2 = Path.Combine(folder, "lock2.tmp");
+        var locked3 = Path.Combine(folder, "lock3.tmp");
+        await File.WriteAllTextAsync(unlocked, "ok");
+        await File.WriteAllTextAsync(locked1, "1");
+        await File.WriteAllTextAsync(locked2, "2");
+        await File.WriteAllTextAsync(locked3, "3");
+
+        using var h1 = new FileStream(locked1, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var h2 = new FileStream(locked2, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var h3 = new FileStream(locked3, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var prompts = 0;
+        var result = await fileOperations.RecycleBatchAsync([unlocked, locked1, locked2, locked3], 0, _ =>
+        {
+            prompts++;
+            return Task.FromResult(RecycleFailureAction.SkipAll);
+        });
+        Require(!result.Canceled, "SkipAll must not mark the batch as canceled.");
+        Require(prompts == 1, $"Expected exactly 1 prompt when SkipAll is chosen, got {prompts}.");
+        Require(!File.Exists(unlocked), "The unlocked file must be recycled.");
+        Require(File.Exists(locked1) && File.Exists(locked2) && File.Exists(locked3), "All three locked files must remain on disk.");
+        Require(result.FailedItems.Count == 3, $"Expected 3 failed items, got {result.FailedItems.Count}.");
+    });
+    Test("recycle_batch_cancel_stops_immediately_without_prompting_again", "Choosing Cancel on a locked item aborts the rest of the recycle batch immediately.", async () =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(testRoot, "recycle-cancel")).FullName;
+        var locked1 = Path.Combine(folder, "c1.tmp");
+        var locked2 = Path.Combine(folder, "c2.tmp");
+        await File.WriteAllTextAsync(locked1, "1");
+        await File.WriteAllTextAsync(locked2, "2");
+
+        using var h1 = new FileStream(locked1, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var h2 = new FileStream(locked2, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var prompts = 0;
+        var result = await fileOperations.RecycleBatchAsync([locked1, locked2], 0, _ =>
+        {
+            prompts++;
+            return Task.FromResult(RecycleFailureAction.Cancel);
+        });
+        Require(result.Canceled, "Choosing Cancel must mark the batch as canceled.");
+        Require(prompts == 1, $"Cancel must stop immediately after 1 prompt, got {prompts}.");
+    });
+    Test("recycle_batch_retry_succeeds_after_file_unlocks", "Choosing Retry after closing the handle on a locked file recycles the file cleanly.", async () =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(testRoot, "recycle-retry")).FullName;
+        var target = Path.Combine(folder, "retry.tmp");
+        await File.WriteAllTextAsync(target, "retry");
+
+        FileStream? hold = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var prompts = 0;
+        try
+        {
+            var result = await fileOperations.RecycleBatchAsync([target], 0, _ =>
+            {
+                prompts++;
+                hold?.Dispose();
+                hold = null;
+                return Task.FromResult(RecycleFailureAction.Retry);
+            });
+            Require(!result.Canceled, "Retry that succeeds must not be marked canceled.");
+            Require(prompts == 1, $"Expected 1 prompt before retry succeeded, got {prompts}.");
+            Require(result.FailedItems.Count == 0, $"Expected 0 failed items after retry succeeded, got {result.FailedItems.Count}.");
+            Require(!File.Exists(target), "The unlocked file must be recycled after Retry.");
+        }
+        finally
+        {
+            hold?.Dispose();
+        }
+    });
 
     // ---- Run --------------------------------------------------------------------------------------------------
 

@@ -290,8 +290,9 @@ public sealed class FileOperationService
     private const uint BackupSemantics = 0x02000000;
     private const int ErrorAccessDenied = 5;
 
-    // Recycles with Explorer's engine and lets it warn before anything would be deleted for good instead. Removable
-    // drives have no Recycle Bin and items larger than the bin do not fit; the previous call removed those silently.
+    // Recycles silently via IFileOperation with FOFX_RECYCLEONDELETE so Windows Explorer's light-mode dialogs
+    // never appear and items that cannot be recycled (removable drives or items larger than the Recycle Bin)
+    // are never silently deleted permanently.
     public async Task RecycleAsync(string path, nint ownerWindow = 0, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -302,17 +303,23 @@ public sealed class FileOperationService
         RefuseVolumeRoot(path);
         _ = File.GetAttributes(WindowsPaths.ToNormalizedExtended(path));
 
-        var result = await RunShellFileOperationAsync(FoDelete, [path], destinationFolder: null, ownerWindow,
-            FofAllowUndo | FofNoConfirmation | FofWantNukeWarning).ConfigureAwait(false);
-        if (result.Aborted)
+        var result = await RecycleBatchAsync([path], ownerWindow, onFailure: null, cancellationToken).ConfigureAwait(false);
+        if (result.Canceled)
         {
             throw new OperationCanceledException("Moving the item to the Recycle Bin was canceled.");
         }
-        if (result.ErrorCode != 0)
+        if (result.FailedItems.Count > 0)
         {
-            throw new IOException($"Windows reported error {result.ErrorCode} while moving the item to the Recycle Bin: {path}");
+            throw new IOException(result.FailedItems[0].Message);
         }
     }
+
+    public Task<RecycleBatchResult> RecycleBatchAsync(
+        IReadOnlyList<string> paths,
+        nint ownerWindow = 0,
+        Func<RecycleFailureInfo, Task<RecycleFailureAction>>? onFailure = null,
+        CancellationToken cancellationToken = default) =>
+        ShellRecycleService.RecycleBatchAsync(paths, ownerWindow, onFailure, cancellationToken);
 
     // Test the Windows delete right without asking for delete-on-close or changing metadata.
     // Check children as well, because a readable folder can contain administrator-owned files.
@@ -642,8 +649,6 @@ public sealed class FileOperationService
     private const uint FoMove = 0x0001;
     private const uint FoCopy = 0x0002;
     private const uint FoDelete = 0x0003;
-    private const ushort FofNoConfirmation = 0x0010;
-    private const ushort FofWantNukeWarning = 0x4000;
     private const ushort FofNoConfirmMkdir = 0x0200;
     private const ushort FofAllowUndo = 0x0040;
 

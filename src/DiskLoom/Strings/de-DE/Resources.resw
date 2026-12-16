@@ -73,4 +73,17 @@
   <data name="NestedVolumeMoveRefused"><value>Dieser Ordner enthält ein eingehängtes Volume ({0}) und kann nicht direkt verschoben werden.</value></data>
   <data name="SettingsExcludeSystem"><value>$RECYCLE.BIN und System Volume Information bei neuen Scans überspringen</value></data>
   <data name="SettingsDisplayAllocated"><value>Standardmäßig Größe auf Datenträger (belegten Speicherplatz) anzeigen</value></data>
+  <data name="RecyclingItems"><value>Elemente werden in den Papierkorb verschoben…</value></data>
+  <data name="DeletingItems"><value>Elemente werden dauerhaft gelöscht…</value></data>
+  <data name="RecycleConflictTitle"><value>Element konnte nicht in den Papierkorb verschoben werden</value></data>
+  <data name="RecycleConflictInUseBy"><value>Das Element ist derzeit in {0} geöffnet. Schließen Sie es und wiederholen Sie den Vorgang, oder überspringen Sie es.</value></data>
+  <data name="RecycleConflictInUse"><value>Das Element wird derzeit von einem anderen Programm verwendet.</value></data>
+  <data name="RecycleConflictAccessDenied"><value>Windows hat den Zugriff auf dieses Element verweigert.</value></data>
+  <data name="RecycleConflictBinUnavailable"><value>Auf diesem Laufwerk ist kein Papierkorb verfügbar. Verwenden Sie „Dauerhaft löschen“, wenn Sie das Element entfernen möchten.</value></data>
+  <data name="RecycleConflictTooLarge"><value>Dieses Element ist zu groß für den Papierkorb. Verwenden Sie „Dauerhaft löschen“, wenn Sie es entfernen möchten.</value></data>
+  <data name="RecycleConflictPathTooLong"><value>Der Pfad ist zu lang für den Papierkorb. Verwenden Sie „Dauerhaft löschen“, wenn Sie das Element entfernen möchten.</value></data>
+  <data name="RecycleSkip"><value>Überspringen</value></data>
+  <data name="RecycleRetry"><value>Wiederholen</value></data>
+  <data name="RecycleSkipAll"><value>Alle weiteren gesperrten oder geschützten Elemente automatisch überspringen</value></data>
+  <data name="RecycleCanceledSummary"><value>Das Verschieben in den Papierkorb wurde abgebrochen.</value></data>
 </root>

@@ -15,7 +15,6 @@ internal static class AdministratorDeletion
     private const int BatchSize = 25;
     private const uint OkCancel = 0x00000001;
     private const uint WarningIcon = 0x00000030;
-    private const uint ErrorIcon = 0x00000010;
     private const uint DefaultButtonCancel = 0x00000100;
     private const uint SetForeground = 0x00010000;
     private const int Ok = 1;
@@ -133,7 +132,6 @@ internal static class AdministratorDeletion
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     incomplete = true;
-                    _ = MessageBox(0, $"{path}\n\n{exception.Message}", "DiskLoom", ErrorIcon | SetForeground);
                 }
             }
         }

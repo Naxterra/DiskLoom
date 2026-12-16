@@ -2,7 +2,7 @@
 
 Every release report marks each item as verified by a named test in `tests/DiskLoom.Core.SmokeTests/Program.cs`, or as not verified.
 
-1. DiskLoom must never delete or recycle anything without a confirmation that names exactly those items, and must never copy or move anything other than the items the user selected for it.
+1. DiskLoom must never permanently delete anything without a confirmation that names exactly those items, must never recycle a filtered folder with hidden files without warning, must never silently permanently delete an item when recycling is requested, and must never copy or move anything other than the items the user selected for it.
 2. DiskLoom must never act on a different item than the one the user chose, for example `Backup` instead of `Backup ` when a name ends in a dot or space.
 3. DiskLoom must never delete, recycle or move a drive root or a volume mounted in a folder.
 4. DiskLoom must never delete every copy of a file from the duplicate list. At least one copy of each group that is still on disk and unchanged always stays, also when another program removed the other copies after the check.

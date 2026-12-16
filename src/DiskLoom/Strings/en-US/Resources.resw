@@ -73,4 +73,17 @@
   <data name="NestedVolumeMoveRefused"><value>This folder contains a mounted volume ({0}), so it cannot be moved directly.</value></data>
   <data name="SettingsExcludeSystem"><value>Skip $RECYCLE.BIN and System Volume Information during new scans</value></data>
   <data name="SettingsDisplayAllocated"><value>Display size on disk (allocated space) by default</value></data>
+  <data name="RecyclingItems"><value>Moving items to the Recycle Bin…</value></data>
+  <data name="DeletingItems"><value>Deleting items permanently…</value></data>
+  <data name="RecycleConflictTitle"><value>Item could not be moved to the Recycle Bin</value></data>
+  <data name="RecycleConflictInUseBy"><value>The item is currently open in {0}. Close it and try again, or skip it.</value></data>
+  <data name="RecycleConflictInUse"><value>The item is currently in use by another program.</value></data>
+  <data name="RecycleConflictAccessDenied"><value>Windows denied access to this item.</value></data>
+  <data name="RecycleConflictBinUnavailable"><value>The Recycle Bin is not available on this drive. Use Delete permanently if you want to remove it.</value></data>
+  <data name="RecycleConflictTooLarge"><value>This item is too large for the Recycle Bin. Use Delete permanently if you want to remove it.</value></data>
+  <data name="RecycleConflictPathTooLong"><value>The path is too long for the Recycle Bin. Use Delete permanently if you want to remove it.</value></data>
+  <data name="RecycleSkip"><value>Skip</value></data>
+  <data name="RecycleRetry"><value>Try again</value></data>
+  <data name="RecycleSkipAll"><value>Automatically skip all remaining locked or inaccessible items</value></data>
+  <data name="RecycleCanceledSummary"><value>Moving to the Recycle Bin was canceled.</value></data>
 </root>

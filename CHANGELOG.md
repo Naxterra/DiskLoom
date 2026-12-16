@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.30 (2026-12-16)
+
+- Moving files and folders to the Recycle Bin (`Delete` or **Move to Recycle Bin**) now moves directly to the Recycle Bin without an extra confirmation dialog (while `Shift+Delete` permanent deletion and filtered folders with hidden files still confirm), and runs silently via Windows `IFileOperation` with `FOFX_RECYCLEONDELETE` so Explorer's light-mode "File In Use" dialogs never appear and items that cannot be recycled are never silently deleted permanently.
+- When recycling a folder that contains locked files, DiskLoom now recycles the unlocked siblings automatically and shows a dark-mode conflict dialog naming the locking application with **Skip**, **Try again**, **Cancel**, and an option to automatically skip all remaining locked or inaccessible items.
+- Removed the per-item native error popup loop during elevated deletion so incomplete deletions are reported cleanly inside DiskLoom's dark-mode notification bar.
+
 ## 0.1.29 (2026-11-25)
 
 - Full 128-bit file IDs (`FileId` and `FileIdHigh`) are now used across scanning, hard-link attribution, filtered views, duplicate search, and CSV exports, preventing collisions on ReFS and large NTFS volumes, while precise allocation checks open reparse points without downloading online-only cloud files.
