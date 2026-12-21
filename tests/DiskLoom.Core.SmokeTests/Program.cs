@@ -814,13 +814,13 @@ try
         }
         Put("0.1.20", "DiskLoom-0.1.20.msi");
         Put("0.1.25", "DiskLoom-0.1.25.msi");
-        Put("0.1.30", "DiskLoom-0.1.30.msi");
-        Put("0.1.30", "DiskLoom-0.1.30.download.msi");
+        Put("0.1.31", "DiskLoom-0.1.31.msi");
+        Put("0.1.31", "DiskLoom-0.1.31.download.msi");
         Put("0.1.31", "install.log");
         Put("0.1.32", "DiskLoom-0.1.32.msi", DateTime.UtcNow.AddDays(-2));
         UpdateService.CleanUpdateCache(new Version(0, 1, 25), cache);
-        Require(Directory.EnumerateDirectories(cache).Select(Path.GetFileName).SequenceEqual(["0.1.30"]), "Only the recent newer version may remain.");
-        Require(Directory.EnumerateFiles(Path.Combine(cache, "0.1.30")).Select(Path.GetFileName).SequenceEqual(["DiskLoom-0.1.30.msi"]), "The partial download must be removed.");
+        Require(Directory.EnumerateDirectories(cache).Select(Path.GetFileName).SequenceEqual(["0.1.31"]), "Only the recent newer version may remain.");
+        Require(Directory.EnumerateFiles(Path.Combine(cache, "0.1.31")).Select(Path.GetFileName).SequenceEqual(["DiskLoom-0.1.31.msi"]), "The partial download must be removed.");
     });
 
     // Two identical files in their own folder, scanned and checked, as the duplicate list would show them.
