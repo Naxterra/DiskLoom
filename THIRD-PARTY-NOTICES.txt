@@ -1,6 +1,6 @@
 THIRD-PARTY NOTICES FOR DISKLOOM
 
-DiskLoom is licensed under the Nax Source-Available License 1.0 (see LICENSE). The program folder also contains the third-party components listed below. Their licenses and notices are reproduced here as they are shipped in the packages the components come from. They are not covered by the Nax Source-Available License 1.0.
+DiskLoom is licensed under the Nax Source-Available License 1.1 (see LICENSE). The program folder also contains the third-party components listed below. Their licenses and notices are reproduced here as they are shipped in the packages the components come from. They are not covered by the Nax Source-Available License 1.1.
 
 The list was derived from the files in the published program folder: every shipped library was matched by checksum to the NuGet package it comes from. Build-only tools are not listed.
 
